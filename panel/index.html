@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cloudflare 优选 IP · 自建池面板</title>
+<style>
+:root{
+  --bg:#fafafa; --fg:#0a0a0a; --muted:#737373; --card:#ffffff; --line:#e5e5e5;
+  --accent:#2563eb; --ok:#16a34a; --warn:#d97706; --bad:#dc2626;
+  --chip:#f3f4f6;
+  --mono:"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sans:"Inter","Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+}
+html[data-theme="dark"]{
+  --bg:#0a0a0a; --fg:#fafafa; --muted:#a3a3a3; --card:#141414; --line:#262626;
+  --chip:#1f1f1f;
+}
+*{box-sizing:border-box;border:0 solid var(--line)}
+[hidden]{display:none !important}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);line-height:1.5;-webkit-font-smoothing:antialiased}
+a{color:var(--accent)}
+button{font:inherit;cursor:pointer}
+input,select{font:inherit}
+
+.alertbar{background:color-mix(in srgb,var(--bad) 10%,var(--card));border:1px solid color-mix(in srgb,var(--bad) 35%,var(--line));
+  color:var(--bad);border-radius:12px;padding:10px 14px;font-size:13px;margin:0 0 14px;line-height:1.7}
+
+/* ---------- gate ---------- */
+.gate{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;
+  background:rgba(10,10,10,.55);backdrop-filter:blur(6px);padding:16px}
+.gate-card{width:100%;max-width:380px;background:var(--card);border:1px solid var(--line);
+  border-radius:16px;padding:32px 28px 26px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.25)}
+.gate-badge{width:52px;height:52px;margin:0 auto 14px;border-radius:14px;background:var(--chip);
+  display:flex;align-items:center;justify-content:center;font-size:24px}
+.gate-card h1{font-size:20px;margin:0 0 4px;letter-spacing:-.02em}
+.gate-card .muted{font-size:13px;margin:0 0 18px}
+.gate-card input{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;
+  background:var(--bg);color:var(--fg);font-size:15px;outline:none;letter-spacing:.05em}
+.gate-card input:focus{border-color:var(--accent)}
+.gate-card button{width:100%;margin-top:12px;padding:11px 12px;border-radius:10px;
+  background:var(--fg);color:var(--bg);font-weight:600;font-size:15px}
+.gate-card button:disabled{opacity:.5;cursor:default}
+.err{color:var(--bad);font-size:13px;margin-top:10px}
+
+/* ---------- topbar ---------- */
+.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+  padding:14px 24px;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px;letter-spacing:-.01em;white-space:nowrap}
+.brand .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 4px color-mix(in srgb,var(--ok) 18%,transparent)}
+.brand .muted{font-weight:400;color:var(--muted);font-size:13px}
+.tabs{display:flex;gap:2px;background:var(--chip);border-radius:999px;padding:3px;margin:0 auto}
+.tabs button{background:none;padding:6px 14px;border-radius:999px;font-size:13px;color:var(--muted);white-space:nowrap}
+.tabs button.on{background:var(--fg);color:var(--bg);font-weight:600}
+.top-actions{display:flex;gap:6px}
+.ghost{background:none;border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:13px;color:var(--fg)}
+.ghost:hover{border-color:var(--muted)}
+
+main{max-width:1100px;margin:0 auto;padding:24px 20px 60px}
+section[hidden]{display:none}
+
+/* ---------- overview ---------- */
+.hero{padding:10px 0 18px}
+.hero h1{font-size:30px;margin:0 0 6px;letter-spacing:-.03em}
+.hero p{margin:0;color:var(--muted);font-size:14px}
+.hero code{font-family:var(--mono);font-size:13px;background:var(--chip);padding:1px 6px;border-radius:6px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:18px 0}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.stat .k{font-size:12px;color:var(--muted)}
+.stat .v{font-family:var(--mono);font-size:22px;font-weight:600;letter-spacing:-.02em;margin-top:2px}
+.stat .v small{font-family:var(--sans);font-size:12px;color:var(--muted);font-weight:400}
+.toolbar{display:flex;align-items:center;gap:10px;margin:0 0 10px;flex-wrap:wrap}
+.btn{background:var(--fg);color:var(--bg);border-radius:10px;padding:8px 14px;font-size:13px;font-weight:600}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.sub{background:none;color:var(--fg);border:1px solid var(--line);font-weight:500}
+.tbl-wrap{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-size:12px;font-weight:500;color:var(--muted);padding:10px 14px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:10px 14px;border-bottom:1px solid var(--line);font-size:13.5px}
+tr:last-child td{border-bottom:none}
+.mono{font-family:var(--mono)}
+.ip{font-family:var(--mono);font-size:13.5px}
+.badge{display:inline-block;font-size:11px;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--muted)}
+.badge.ok{color:var(--ok)}
+.badge.bad{color:var(--bad)}
+.badge.warn{color:var(--warn)}
+.copy{background:none;border:1px solid var(--line);border-radius:8px;padding:3px 9px;font-size:12px;color:var(--muted)}
+.copy:hover{color:var(--fg);border-color:var(--muted)}
+.empty{padding:34px;text-align:center;color:var(--muted);font-size:14px}
+
+/* ---------- forms ---------- */
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 18px 20px;margin:0 0 16px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+.grid2 .panel{margin:0;min-width:0}
+@media(max-width:860px){.grid2{grid-template-columns:1fr}}
+.panel h2{margin:0 0 12px;font-size:15px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.row input{flex:1 1 160px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--fg);font-size:13.5px}
+.row input:focus{border-color:var(--accent);outline:none}
+.field{display:grid;grid-template-columns:230px 1fr;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.field:last-child{border-bottom:none}
+.field .lab{font-weight:500}
+.field .lab span{display:block;font-weight:400;font-size:12px;color:var(--muted)}
+.field input{padding:7px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--fg);font-family:var(--mono);font-size:13px;width:100%;max-width:280px}
+.hint{font-size:12px;color:var(--muted)}
+pre.log{margin:8px 0 0;padding:10px 12px;background:var(--chip);border-radius:10px;font-family:var(--mono);
+  font-size:11.5px;white-space:pre-wrap;word-break:break-all;max-height:260px;overflow:auto}
+details summary{cursor:pointer;color:var(--muted);font-size:12px}
+
+/* ---------- toast ---------- */
+#toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(20px);z-index:200;
+  background:var(--fg);color:var(--bg);font-size:13px;padding:8px 16px;border-radius:999px;
+  opacity:0;pointer-events:none;transition:all .2s}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+@media (max-width:760px){
+  .stats{grid-template-columns:repeat(2,1fr)}
+  .tabs{order:3;margin:0;width:100%;justify-content:space-between}
+  .field{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+
+<div id="gate" class="gate">
+  <div class="gate-card">
+    <div class="gate-badge">🔐</div>
+    <h1>Cloudflare 优选IP</h1>
+    <p class="muted">请输入访问密钥后进入面板</p>
+    <form id="gate-form">
+      <input id="gate-key" type="password" placeholder="访问密钥" autocomplete="current-password" required>
+      <button type="submit" id="gate-btn">进入</button>
+    </form>
+    <div id="gate-err" class="err" hidden></div>
+  </div>
+</div>
+
+<div id="app" hidden>
+  <header class="topbar">
+    <div class="brand"><span class="dot"></span>Cloudflare 优选IP <span class="muted">· 自建池</span></div>
+    <nav class="tabs">
+      <button data-view="home" class="on">概览</button>
+      <button data-view="sources">来源管理</button>
+      <button data-view="settings">参数设置</button>
+      <button data-view="runs">运行记录</button>
+    </nav>
+    <div class="top-actions">
+      <button id="theme-btn" class="ghost" title="切换主题">🌙</button>
+      <button id="logout-btn" class="ghost">退出</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="alert-bar" class="alertbar" hidden></div>
+    <!-- 概览 -->
+    <section id="view-home">
+      <div class="hero">
+        <h1>Cloudflare 优选IP</h1>
+        <p id="hero-desc">自建优选 IP 池，自动测速、定时更新。当前记录：<code id="hero-record">—</code>，每 <span id="hero-interval">—</span> 分钟一轮，写入 <span id="hero-topn">—</span> 条 A 记录。<span class="hint"> · 下次运行 <b id="hero-next">—</b></span></p>
+      </div>
+      <div class="stats">
+        <div class="stat"><div class="k">节点</div><div class="v" id="st-count">—</div></div>
+        <div class="stat"><div class="k">最低延迟</div><div class="v" id="st-latency">—</div></div>
+        <div class="stat"><div class="k">峰值速度</div><div class="v" id="st-speed">—</div></div>
+        <div class="stat"><div class="k">更新于</div><div class="v" style="font-size:15px" id="st-time">—</div></div>
+      </div>
+      <div class="toolbar">
+        <button class="btn" id="run-btn">立即运行</button>
+        <span class="hint" id="run-hint"></span>
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>地址</th><th>线路</th><th>延迟</th><th>速度</th><th>评分</th><th></th></tr></thead>
+          <tbody id="nodes-body"><tr><td colspan="6" class="empty">加载中…</td></tr></tbody>
+        </table>
+      </div>
+      <div class="panel" style="margin-top:16px">
+        <h2>候补名单 <span class="hint">被挤掉的 IP，再测 3 轮</span></h2>
+        <div class="tbl-wrap" style="border:none">
+          <table>
+            <thead><tr><th>地址</th><th>剩余轮次</th><th>淘汰时分数</th><th>加入时间</th></tr></thead>
+            <tbody id="grace-body"><tr><td colspan="4" class="empty">暂无</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="panel" style="margin-top:16px">
+        <h2>本轮全部测速候选 <span class="hint">按分数排序 · ★入选 / ↑上轮 / ~候补</span></h2>
+        <details id="measured-details">
+          <summary>展开本轮候选成绩</summary>
+          <div class="tbl-wrap" style="border:none;margin-top:8px">
+            <table>
+              <thead><tr><th>地址</th><th>线路</th><th>延迟</th><th>速度</th><th>分数</th><th>标记</th></tr></thead>
+              <tbody id="measured-body"><tr><td colspan="6" class="empty">暂无</td></tr></tbody>
+            </table>
+          </div>
+        </details>
+      </div>
+      <div class="panel" style="margin-top:16px">
+        <h2>最近 30 轮 · 最高带宽（MB/s）</h2>
+        <div id="trend" style="display:flex;align-items:flex-end;gap:3px;height:90px"></div>
+        <div class="hint" id="trend-hint"></div>
+      </div>
+      <div class="grid2">
+        <div class="panel">
+          <h2>最近 30 天 · 各线路入选次数</h2>
+          <div id="colo-stats"><div class="hint">加载中…</div></div>
+        </div>
+        <div class="panel">
+          <h2>最近 30 天 · 每轮最高分线路</h2>
+          <div class="hint" id="top-colo-summary" style="margin-bottom:6px">加载中…</div>
+          <div id="top-colo-bars"></div>
+          <details style="margin-top:8px">
+            <summary>展开每轮明细（时间 / 线路 / 最高评分）</summary>
+            <div class="tbl-wrap" style="border:none;margin-top:8px;max-height:360px;overflow:auto">
+              <table>
+                <thead><tr><th>时间</th><th>线路</th><th>最高评分</th><th>IP</th></tr></thead>
+                <tbody id="top-colo-body"><tr><td colspan="4" class="empty">加载中…</td></tr></tbody>
+              </table>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- 来源管理 -->
+    <section id="view-sources" hidden>
+      <div class="panel">
+        <h2>拉取频率</h2>
+        <div class="row" style="align-items:center;margin-bottom:6px">
+          <span class="hint">当前每 <b id="src-interval-now">—</b> 分钟重新拉取一次（所有启用的来源一起）</span>
+        </div>
+        <div class="row" style="align-items:center;margin-bottom:0">
+          <input id="src-interval-inp" type="number" min="1" max="1440" style="max-width:110px;flex:0 0 auto">
+          <span class="hint">分钟</span>
+          <button class="btn sub" type="button" id="src-interval-save">修改间隔</button>
+        </div>
+        <div class="hint">修改后会同步写进 systemd timer（<code>OnUnitActiveSec</code>），与「参数设置 → 定时间隔」是同一个值。</div>
+      </div>
+      <div class="panel">
+        <h2>添加 IP 来源链接</h2>
+        <form id="src-form" class="row">
+          <input id="src-name" placeholder="名称（留空取域名）" maxlength="60">
+          <input id="src-url" placeholder="https://example.com/list.txt" required style="flex:2 1 320px">
+          <button class="btn" type="submit" id="src-submit">添加</button>
+          <button class="btn sub" type="button" id="src-cancel" hidden>取消</button>
+        </form>
+        <div class="hint">支持 <code>IP:端口#标签</code> 或纯 IP 行；每行一条，<code>#</code> 之后是注释。</div>
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>#</th><th>名称</th><th>链接</th><th>启用</th><th></th></tr></thead>
+          <tbody id="src-body"><tr><td colspan="5" class="empty">加载中…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 参数设置 -->
+    <section id="view-settings" hidden>
+      <div class="panel">
+        <h2>运行参数</h2>
+        <form id="set-form"></form>
+        <div style="display:flex;gap:8px;margin-top:14px">
+          <button class="btn" type="submit" form="set-form" id="set-submit">保存参数</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 运行记录 -->
+    <section id="view-runs" hidden>
+      <div id="runs-body"></div>
+    </section>
+  </main>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// Cloudflare colo 代码 → 中文名
+const COLO_ZH = {
+  HKG:'香港', TPE:'台北', KHH:'高雄', NRT:'东京', KIX:'大阪', FUK:'福冈', OKA:'冲绳', CJU:'济州',
+  ICN:'首尔', PUS:'釜山', SIN:'新加坡', KUL:'吉隆坡', BKK:'曼谷', CGK:'雅加达', MNL:'马尼拉',
+  SGN:'胡志明市', HAN:'河内', DAD:'岘港', BOM:'孟买', DEL:'新德里', MAA:'金奈', BLR:'班加罗尔',
+  CCU:'加尔各答', CMB:'科伦坡', KTM:'加德满都', DAC:'达卡', SYD:'悉尼', MEL:'墨尔本', BNE:'布里斯班',
+  PER:'珀斯', ADL:'阿德莱德', AKL:'奥克兰', LAX:'洛杉矶', SJC:'圣何塞', SFO:'旧金山', SEA:'西雅图',
+  PDX:'波特兰', LAS:'拉斯维加斯', PHX:'凤凰城', DEN:'丹佛', DFW:'达拉斯', IAH:'休斯敦', ORD:'芝加哥',
+  MSP:'明尼阿波利斯', DTW:'底特律', ATL:'亚特兰大', MIA:'迈阿密', TPA:'坦帕', IAD:'华盛顿', EWR:'纽瓦克',
+  JFK:'纽约', BOS:'波士顿', PHL:'费城', CLT:'夏洛特', YYZ:'多伦多', YVR:'温哥华', YUL:'蒙特利尔',
+  YYC:'卡尔加里', YOW:'渥太华', MEX:'墨西哥城', GRU:'圣保罗', GIG:'里约热内卢', EZE:'布宜诺斯艾利斯',
+  SCL:'圣地亚哥', BOG:'波哥大', LIM:'利马', LHR:'伦敦', MAN:'曼彻斯特', CDG:'巴黎', FRA:'法兰克福',
+  AMS:'阿姆斯特丹', BRU:'布鲁塞尔', ZRH:'苏黎世', VIE:'维也纳', MXP:'米兰', FCO:'罗马', MAD:'马德里',
+  BCN:'巴塞罗那', LIS:'里斯本', ARN:'斯德哥尔摩', OSL:'奥斯陆', HEL:'赫尔辛基', CPH:'哥本哈根',
+  WAW:'华沙', PRG:'布拉格', BUD:'布达佩斯', SOF:'索非亚', IST:'伊斯坦布尔', DXB:'迪拜', DOH:'多哈',
+  TLV:'特拉维夫', RUH:'利雅得', CAI:'开罗', JNB:'约翰内斯堡', LOS:'拉各斯', NBO:'内罗毕',
+};
+function coloZh(c) { return (c && COLO_ZH[c]) || c || '—'; }
+function coloBadge(c) {
+  return c ? '<span class="badge" title="' + esc(c) + '">' + esc(coloZh(c)) + '</span>' : '—';
+}
+
+const SDEF = [
+  ['record', '记录名', '写入 Cloudflare 的 A 记录名'],
+  ['sni', 'SNI', '探测时使用的 TLS SNI / Host'],
+  ['ttl', 'TTL（秒）', 'DNS 记录 TTL，最小 60'],
+  ['top_n', '写入条数', '最终写入 DNS 的 IP 个数'],
+  ['speed_candidates', '带宽候选数', '延迟最快的前 N 个进入带宽测试'],
+  ['speed_max_time', '带宽测试时长（秒）', '每个 IP 最多下载这么久'],
+  ['speed_bytes', '带宽测试字节数', '单次下载的数据量；Cloudflare 上限 <100000000（99999999 最大）'],
+  ['bandwidth_weight', '带宽权重', '综合评分中带宽的权重'],
+  ['latency_weight', '延迟权重', '综合评分中延迟的权重'],
+  ['retain_margin', '保留阈值（%）', '新候选分数需高出上轮 IP 本轮分数 X% 才替换（0–100）'],
+  ['speed_ref_mbps', '带宽满分阈值（MB/s）', '绝对刻度评分：带宽达到这个值即拿满分（sqrt 曲线）'],
+  ['latency_ref_ms', '延迟满分阈值（ms）', '绝对刻度评分：延迟低于这个值即拿满分'],
+  ['scan_count', '随机扫段数量', '每轮从 Cloudflare IPv4 段随机抽多少个 IP 进候选（0=关闭）'],
+  ['ewma_alpha', 'EWMA 平滑系数', '每轮分数 = α×本轮 + (1−α)×历史平滑分；1=不平滑'],
+  ['probe_timeout', '探测超时（秒）', 'TLS 探测超时'],
+  ['min_ok', '最少通过数', '通过探测的 IP 少于这个数就不改 DNS'],
+  ['interval_minutes', '定时间隔（分钟）', '每 N 分钟跑一轮（写入 systemd timer）'],
+];
+
+let booted = false, editingSrc = null, pollTimer = null;
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { credentials: 'same-origin', ...opts });
+  let j = {};
+  try { j = await r.json(); } catch (e) {}
+  if (r.status === 401 && path !== '/api/login') { showGate(); throw new Error('unauthorized'); }
+  if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+  return j;
+}
+
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 1800);
+}
+
+function showGate() {
+  $('#gate').hidden = false; $('#app').hidden = true;
+  setTimeout(() => $('#gate-key').focus(), 50);
+}
+function showApp() {
+  $('#gate').hidden = true; $('#app').hidden = false;
+}
+
+/* ---------- gate ---------- */
+$('#gate-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const key = $('#gate-key').value.trim();
+  const err = $('#gate-err'); err.hidden = true;
+  if (!key) return;
+  $('#gate-btn').disabled = true;
+  try {
+    await api('/api/login', { method: 'POST', headers: {'Content-Type': 'application/json'},
+                              body: JSON.stringify({ key }) });
+    $('#gate-key').value = '';
+    showApp(); await loadHome(); setView('home');
+  } catch (e2) {
+    err.textContent = e2.message === 'unauthorized' ? '密钥错误' : (e2.message || '密钥错误');
+    err.hidden = false;
+  } finally { $('#gate-btn').disabled = false; }
+});
+
+$('#logout-btn').addEventListener('click', async () => {
+  try { await api('/api/logout', { method: 'POST' }); } catch (e) {}
+  showGate();
+});
+
+/* ---------- theme ---------- */
+(function () {
+  const t = localStorage.getItem('cfpool-theme') || 'light';
+  document.documentElement.dataset.theme = t;
+  $('#theme-btn').textContent = t === 'dark' ? '☀️' : '🌙';
+})();
+$('#theme-btn').addEventListener('click', () => {
+  const d = document.documentElement.dataset.theme === 'dark';
+  document.documentElement.dataset.theme = d ? 'light' : 'dark';
+  localStorage.setItem('cfpool-theme', d ? 'light' : 'dark');
+  $('#theme-btn').textContent = d ? '🌙' : '☀️';
+});
+
+/* ---------- views ---------- */
+document.querySelectorAll('.tabs button').forEach(b => {
+  b.addEventListener('click', () => setView(b.dataset.view));
+});
+function setView(v) {
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+  document.querySelectorAll('main section').forEach(s => s.hidden = (s.id !== 'view-' + v));
+  if (v === 'sources') loadSources();
+  if (v === 'settings') loadSettings();
+  if (v === 'runs') loadRuns();
+}
+
+/* ---------- home ---------- */
+async function loadHome() {
+  const ov = await api('/api/overview');
+  renderOverview(ov);
+  loadTrend();
+  loadColoStats();
+  loadTopColoStats();
+  if (ov.running && !pollTimer) {
+    pollTimer = setTimeout(async () => {
+      pollTimer = null;
+      try { const o2 = await api('/api/overview'); renderOverview(o2);
+        if (o2.running) loadHome(); else { loadTrend(); loadColoStats(); loadTopColoStats(); } } catch (e) {}
+    }, 2000);
+  }
+}
+
+function renderGrace(ov) {
+  const gr = ov.grace || [];
+  $('#grace-body').innerHTML = gr.length ? gr.map(x =>
+    '<tr><td class="ip">' + esc(x.ip) + '</td>' +
+    '<td class="mono">' + esc(x.rounds_left) + ' 轮</td>' +
+    '<td class="mono">' + (x.score != null ? Number(x.score).toFixed(3) : '—') + '</td>' +
+    '<td class="mono" style="font-size:12px">' + esc(x.added_at || '—') + '</td></tr>').join('')
+    : '<tr><td colspan="4" class="empty">暂无候补</td></tr>';
+}
+
+function renderAlerts(ov) {
+  const bar = $('#alert-bar'), a = ov.alerts || [];
+  if (!a.length) { bar.hidden = true; bar.innerHTML = ''; return; }
+  bar.innerHTML = a.map(x => '<div>⚠ ' + esc(x) + '</div>').join('');
+  bar.hidden = false;
+}
+
+function renderMeasured(ov) {
+  const m = (ov.run && ov.run.measured) || [];
+  $('#measured-body').innerHTML = m.length ? m.map(x => {
+    const flags = [];
+    if (x.top) flags.push('★入选');
+    if (x.prev) flags.push('↑上轮');
+    if (x.grace) flags.push('~候补');
+    return '<tr>' +
+      '<td class="ip">' + esc(x.ip) + '</td>' +
+      '<td>' + coloBadge(x.colo) + '</td>' +
+      '<td class="mono">' + (x.ms != null ? Number(x.ms).toFixed(1) + ' ms' : '—') + '</td>' +
+      '<td class="mono">' + (x.mbps != null ? Number(x.mbps).toFixed(2) + ' MB/s' : '—') + '</td>' +
+      '<td class="mono">' + (x.score != null ? Number(x.score).toFixed(3) : '—') + '</td>' +
+      '<td>' + esc(flags.join(' ')) + '</td></tr>';
+  }).join('') : '<tr><td colspan="6" class="empty">暂无本轮明细（下一轮运行后生成）</td></tr>';
+}
+
+async function loadTrend() {
+  try {
+    const runs = await api('/api/runs?limit=30');
+    const rows = runs.slice().reverse();
+    const vals = rows.map(r => {
+      try { const s = JSON.parse(r.selected || '[]'); return Math.max(0, ...s.map(x => x.mbps || 0)); }
+      catch (e) { return 0; }
+    });
+    const mx = Math.max(1, ...vals);
+    $('#trend').innerHTML = vals.map((v, i) =>
+      '<div title="' + esc(rows[i].finished_at || '') + ' · ' + v.toFixed(2) + ' MB/s" ' +
+      'style="flex:1;background:var(--accent);border-radius:2px 2px 0 0;height:' +
+      Math.max(2, Math.round(v / mx * 100)) + '%;opacity:' + (v ? 0.8 : 0.2) + '"></div>').join('');
+    const sv = vals.slice().sort((a, b) => a - b);
+    $('#trend-hint').textContent = '最高 ' + mx.toFixed(2) + ' MB/s · 中位 ' + (sv[Math.floor(sv.length / 2)] || 0).toFixed(2) + ' MB/s';
+  } catch (e) {}
+}
+
+function renderOverview(ov) {
+  const s = ov.settings || {}, run = ov.run;
+  renderGrace(ov);
+  renderAlerts(ov);
+  renderMeasured(ov);
+  $('#hero-next').textContent = ov.next_run || '—';
+  $('#hero-record').textContent = s.record || '—';
+  $('#hero-interval').textContent = s.interval_minutes || '—';
+  $('#hero-topn').textContent = s.top_n || '—';
+  const rb = $('#run-btn');
+  rb.disabled = !!ov.running;
+  rb.textContent = ov.running ? '运行中…' : '立即运行';
+  $('#run-hint').textContent = run ? ('上次：' + (run.time || '') + ' · 候选 ' + run.candidates + ' · 通过 ' + run.ok) : '还没有运行记录';
+  if (!run || !run.selected || !run.selected.length) {
+    $('#st-count').textContent = '0'; $('#st-latency').textContent = '—';
+    $('#st-speed').textContent = '—'; $('#st-time').textContent = run ? (run.time || '—') : '—';
+    $('#nodes-body').innerHTML = '<tr><td colspan="6" class="empty">暂无数据，点「立即运行」试一轮</td></tr>';
+    return;
+  }
+  const sel = run.selected;
+  const minMs = Math.min(...sel.map(x => x.ms));
+  const maxSp = Math.max(...sel.map(x => x.mbps || 0));
+  $('#st-count').textContent = sel.length;
+  $('#st-latency').innerHTML = minMs.toFixed(1) + ' <small>ms</small>';
+  $('#st-speed').innerHTML = maxSp.toFixed(2) + ' <small>MB/s</small>';
+  $('#st-time').textContent = run.time || '—';
+  $('#nodes-body').innerHTML = sel.map(x =>
+    '<tr>' +
+      '<td class="ip">' + esc(x.ip) + '</td>' +
+      '<td>' + coloBadge(x.colo) + '</td>' +
+      '<td class="mono">' + (x.ms != null ? Number(x.ms).toFixed(1) + ' ms' : '—') + '</td>' +
+      '<td class="mono">' + (x.mbps != null ? Number(x.mbps).toFixed(2) + ' MB/s' : '—') + '</td>' +
+      '<td class="mono">' + (x.score != null ? Number(x.score).toFixed(3) : '—') + '</td>' +
+      '<td><button class="copy" data-ip="' + esc(x.ip) + '">复制</button></td>' +
+    '</tr>').join('');
+  document.querySelectorAll('#nodes-body .copy').forEach(b => b.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(b.dataset.ip); toast('已复制 ' + b.dataset.ip); }
+    catch (e) { toast('复制失败'); }
+  }));
+}
+
+$('#run-btn').addEventListener('click', async () => {
+  try { await api('/api/run', { method: 'POST' }); toast('已开始运行，稍候…'); loadHome(); }
+  catch (e) { toast(e.message || '启动失败'); }
+});
+
+/* ---------- sources ---------- */
+async function loadSources() {
+  const rows = await api('/api/sources');
+  try {
+    const st = await api('/api/settings');
+    const cur = st.interval_minutes || '30';
+    $('#src-interval-now').textContent = cur;
+    $('#src-interval-inp').value = cur;
+  } catch (e) {}
+  const body = $('#src-body');
+  if (!rows.length) { body.innerHTML = '<tr><td colspan="5" class="empty">还没有来源</td></tr>'; return; }
+  body.innerHTML = rows.map(r =>
+    '<tr>' +
+      '<td class="mono">' + r.id + '</td>' +
+      '<td>' + esc(r.name) + '</td>' +
+      '<td class="mono" style="font-size:12px;word-break:break-all">' + esc(r.url) + '</td>' +
+      '<td><span class="badge ' + (r.enabled ? 'ok' : '') + '">' + (r.enabled ? '启用' : '停用') + '</span></td>' +
+      '<td style="white-space:nowrap">' +
+        '<button class="copy" data-act="toggle" data-id="' + r.id + '">' + (r.enabled ? '停用' : '启用') + '</button> ' +
+        '<button class="copy" data-act="edit" data-id="' + r.id + '">编辑</button> ' +
+        '<button class="copy" data-act="del" data-id="' + r.id + '">删除</button>' +
+      '</td>' +
+    '</tr>').join('');
+  body.querySelectorAll('button[data-act]').forEach(b => b.addEventListener('click', async () => {
+    const id = +b.dataset.id, row = rows.find(x => x.id === id), act = b.dataset.act;
+    if (act === 'toggle') {
+      await api('/api/sources/' + id, { method: 'PUT', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ enabled: row.enabled ? 0 : 1 }) });
+      loadSources();
+    } else if (act === 'del') {
+      if (!confirm('删除来源「' + row.name + '」？')) return;
+      await api('/api/sources/' + id, { method: 'DELETE' }); toast('已删除'); loadSources();
+    } else if (act === 'edit') {
+      editingSrc = id; $('#src-name').value = row.name; $('#src-url').value = row.url;
+      $('#src-submit').textContent = '保存修改'; $('#src-cancel').hidden = false;
+      $('#src-name').focus();
+    }
+  }));
+}
+$('#src-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = $('#src-name').value.trim(), url = $('#src-url').value.trim();
+  if (!url) return;
+  try {
+    if (editingSrc) {
+      await api('/api/sources/' + editingSrc, { method: 'PUT', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ name, url }) });
+      toast('已保存');
+    } else {
+      await api('/api/sources', { method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ name, url }) });
+      toast('已添加');
+    }
+    editingSrc = null; $('#src-form').reset();
+    $('#src-submit').textContent = '添加'; $('#src-cancel').hidden = true;
+    loadSources();
+  } catch (e2) { toast(e2.message || '保存失败'); }
+});
+$('#src-cancel').addEventListener('click', () => {
+  editingSrc = null; $('#src-form').reset();
+  $('#src-submit').textContent = '添加'; $('#src-cancel').hidden = true;
+});
+$('#src-interval-save').addEventListener('click', async () => {
+  const v = $('#src-interval-inp').value.trim();
+  if (!v) return;
+  try {
+    const r = await api('/api/settings', { method: 'PUT', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ interval_minutes: v }) });
+    $('#src-interval-now').textContent = v;
+    toast(r.message ? ('已保存；' + r.message) : ('已保存：每 ' + v + ' 分钟'));
+  } catch (e) { toast(e.message || '保存失败'); }
+});
+
+/* ---------- settings ---------- */
+async function loadSettings() {
+  const st = await api('/api/settings');
+  $('#set-form').innerHTML = SDEF.map(([k, lab, hint]) =>
+    '<div class="field"><div class="lab">' + esc(lab) + '<span>' + esc(hint) + '</span></div>' +
+    '<input name="' + k + '" value="' + esc(st[k] ?? '') + '"></div>').join('');
+}
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'set-form') return;
+  e.preventDefault();
+  const fd = new FormData(e.target), body = {};
+  SDEF.forEach(([k]) => body[k] = fd.get(k));
+  try { const r = await api('/api/settings', { method: 'PUT',
+      headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body) });
+    toast(r.message ? ('已保存；' + r.message) : '已保存'); } catch (e2) { toast(e2.message || '保存失败'); }
+});
+
+/* ---------- runs ---------- */
+async function loadRuns() {
+  const rows = await api('/api/runs?limit=20');
+  const box = $('#runs-body');
+  if (!rows.length) { box.innerHTML = '<div class="empty">还没有运行记录</div>'; return; }
+  box.innerHTML = rows.map(r => {
+    const cls = r.status === 'ok' ? 'ok' : (r.status === 'skip' ? 'warn' : 'bad');
+    let sel = []; try { sel = JSON.parse(r.selected || '[]'); } catch (e) {}
+    return '<div class="panel">' +
+      '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">' +
+        '<b>' + esc(r.finished_at || r.started_at) + '</b>' +
+        '<span class="badge ' + cls + '">' + esc(r.status) + '</span>' +
+        '<span class="hint">候选 ' + r.candidates + ' · 通过 ' + r.ok + '</span>' +
+      '</div>' +
+      (sel.length ? '<div class="hint" style="margin-top:6px">写入：' +
+         sel.map(x => '<span class="mono">' + esc(x.ip) + '</span>' +
+           (x.colo ? ' ' + coloBadge(x.colo) : '') +
+           (x.mbps != null ? ' ' + x.mbps + ' MB/s' : '') ).join(' · ') + '</div>' : '') +
+      (r.log ? '<details style="margin-top:8px"><summary>查看日志</summary><pre class="log">' + esc(r.log) + '</pre></details>' : '') +
+    '</div>';
+  }).join('');
+}
+
+async function loadColoStats() {
+  try {
+    const d = await api('/api/colo-stats?days=30');
+    const items = d.items || [];
+    const box = $('#colo-stats');
+    if (!items.length) { box.innerHTML = '<div class="hint">暂无数据</div>'; return; }
+    const mx = Math.max(...items.map(x => x.count));
+    box.innerHTML = items.map(x =>
+      '<div style="display:flex;align-items:center;gap:8px;margin:6px 0">' +
+        '<div style="width:84px;text-align:right;font-size:13px">' + esc(coloZh(x.colo)) + '</div>' +
+        '<div style="flex:1;background:var(--chip);border-radius:4px;overflow:hidden;height:16px">' +
+          '<div style="width:' + (x.count / mx * 100).toFixed(1) + '%;height:100%;background:var(--accent);border-radius:4px"></div>' +
+        '</div>' +
+        '<div class="mono" style="width:110px;font-size:12px">' + x.count + ' 次 · ' + (x.count / d.total * 100).toFixed(1) + '%</div>' +
+      '</div>').join('') +
+      '<div class="hint" style="margin-top:6px">共 ' + d.total + ' 次 · 近 ' + d.days + ' 天（按每轮写入 DNS 的 top5 统计）</div>';
+  } catch (e) {}
+}
+
+async function loadTopColoStats() {
+  try {
+    const d = await api('/api/top-colo-stats?days=30');
+    const counts = d.counts || [], rounds = d.rounds || [];
+    const sum = $('#top-colo-summary');
+    if (!rounds.length) {
+      sum.textContent = '暂无数据';
+      $('#top-colo-bars').innerHTML = '';
+      $('#top-colo-body').innerHTML = '<tr><td colspan="4" class="empty">暂无</td></tr>';
+      return;
+    }
+    sum.innerHTML = '共 <b>' + d.total + '</b> 轮 · 登顶最多 <b>' + esc(coloZh(counts[0].colo)) + '</b> ' + counts[0].count + ' 次';
+    const mx = Math.max(...counts.map(x => x.count));
+    $('#top-colo-bars').innerHTML = counts.map(x =>
+      '<div style="display:flex;align-items:center;gap:8px;margin:6px 0">' +
+        '<div style="width:84px;text-align:right;font-size:13px">' + esc(coloZh(x.colo)) + '</div>' +
+        '<div style="flex:1;background:var(--chip);border-radius:4px;overflow:hidden;height:16px">' +
+          '<div style="width:' + (x.count / mx * 100).toFixed(1) + '%;height:100%;background:var(--accent);border-radius:4px"></div>' +
+        '</div>' +
+        '<div class="mono" style="width:110px;font-size:12px">' + x.count + ' 次 · ' + (x.count / d.total * 100).toFixed(1) + '%</div>' +
+      '</div>').join('');
+    $('#top-colo-body').innerHTML = rounds.map(r =>
+      '<tr>' +
+        '<td class="mono" style="font-size:12px">' + esc(r.time || '') + '</td>' +
+        '<td>' + coloBadge(r.colo) + '</td>' +
+        '<td class="mono">' + (r.score != null ? Number(r.score).toFixed(4) : '—') + '</td>' +
+        '<td class="ip">' + esc(r.ip || '') + '</td>' +
+      '</tr>').join('');
+  } catch (e) {}
+}
+
+/* ---------- boot ---------- */
+(async function boot() {
+  try {
+    const ov = await api('/api/overview');
+    showApp(); setView('home'); renderOverview(ov); loadTrend(); loadColoStats(); loadTopColoStats();
+    if (ov.running) loadHome();
+  } catch (e) { showGate(); }
+})();
+</script>
+</body>
+</html>
